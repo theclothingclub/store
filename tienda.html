@@ -199,7 +199,7 @@
                 const precioFormateado = Number(p.precio).toLocaleString('es-AR');
                 const codigoTexto = p.ID ? ` (Cód: ${p.ID})` : '';
                 const mensaje = encodeURIComponent(`Hola! Me interesa: *${p.nombre}*${codigoTexto} - $${precioFormateado}. ¿Tienen disponible?`);
-                const linkWsp = "https://wa.me" + TELEFONO_WHATSAPP + "?text=" + mensaje;
+                const linkWsp = "https://wa.me/" + TELEFONO_WHATSAPP + "?text=" + mensaje;
                 const imagen = p.foto && p.foto.trim() !== '' ? p.foto.trim() : sinFoto;
 
                 const card = document.createElement('div');
