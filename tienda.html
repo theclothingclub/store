@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Catálogo de Indumentaria</title>
+    <style>
+        :root {
+            --primary: #111111;
+            --bg: #f8f9fa;
+            --card-bg: #ffffff;
+            --text: #333333;
+            --whatsapp: #25D366;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+        body { background-color: var(--bg); color: var(--text); padding-bottom: 40px; }
+        
+        header {
+            background: var(--primary);
+            color: white;
+            text-align: center;
+            padding: 24px 16px;
+        }
+        header h1 { font-size: 1.6rem; letter-spacing: 1px; }
+        
+        .controls {
+            max-width: 1100px;
+            margin: 20px auto;
+            padding: 0 16px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            justify-content: space-between;
+        }
+        input[type="text"], select {
+            padding: 10px 14px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            font-size: 1rem;
+            background: white;
+        }
+        input[type="text"] { flex: 1; min-width: 220px; }
+        
+        .grid {
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 0 16px;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 20px;
+        }
+        .card {
+            background: var(--card-bg);
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            display: flex;
+            flex-direction: column;
+        }
+        .card img {
+            width: 100%;
+            height: 280px;
+            object-fit: cover;
+            background: #e9ecef;
+        }
+        .card-body {
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+        }
+        .meta-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            color: #777;
+            margin-bottom: 4px;
+        }
+        .title { font-size: 1.1rem; font-weight: 600; margin-bottom: 6px; }
+        .description { font-size: 0.88rem; color: #666; line-height: 1.4; margin-bottom: 10px; }
+        .sizes { font-size: 0.9rem; color: #444; font-weight: 500; margin-bottom: 12px; }
+        .price { font-size: 1.25rem; font-weight: 700; margin-top: auto; margin-bottom: 12px; }
+        
+        .btn-wsp {
+            display: block;
+            text-align: center;
+            background: var(--whatsapp);
+            color: white;
+            text-decoration: none;
+            padding: 10px;
+            border-radius: 6px;
+            font-weight: 600;
+            transition: opacity 0.2s;
+        }
+        .btn-wsp:hover { opacity: 0.9; }
+        #loading { text-align: center; padding: 40px; font-size: 1.1rem; color: #666; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1 id="store-name">MI TIENDA DE ROPA</h1>
+    </header>
+
+    <div class="controls">
+        <input type="text" id="search" placeholder="Buscar por prenda, descripción o código...">
+        <select id="category-filter">
+            <option value="TODAS">Todas las categorías</option>
+        </select>
+    </div>
+
+    <div id="loading">Cargando catálogo...</div>
+    <div class="grid" id="catalog"></div>
+
+    <script>
+        // ==========================================
+        // CONFIGURACIÓN
+        // ==========================================
+        const NOMBRE_TIENDA = "MI TIENDA DE ROPA";
+        const TELEFONO_WHATSAPP = "5492230000000"; // Tu número con código de país y área, sin + ni espacios
+        const GOOGLE_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRvSq2QeywdC2zFcuaHpe1IlsIRCOrZACkHioQ2KL7_2gv5ILnRZSDizA7fDLgoNc9D1ij6C-MPKIpd/pub?output=csv";
+        // ==========================================
+
+        document.getElementById('store-name').innerText = NOMBRE_TIENDA;
+        document.title = NOMBRE_TIENDA;
+
+        let productos = [];
+
+        // Lector de CSV nativo (soporta comas dentro de comillas)
+        function parseCSV(text) {
+            const rows = [];
+            let row = [], val = '', inQuotes = false;
+            for (let i = 0; i < text.length; i++) {
+                const c = text[i], next = text[i + 1];
+                if (c === '"' && inQuotes && next === '"') { val += '"'; i++; }
+                else if (c === '"') { inQuotes = !inQuotes; }
+                else if (c === ',' && !inQuotes) { row.push(val.trim()); val = ''; }
+                else if ((c === '\n' || (c === '\r' && next === '\n')) && !inQuotes) {
+                    if (c === '\r') i++;
+                    row.push(val.trim());
+                    if (row.some(cell => cell !== '')) rows.push(row);
+                    row = []; val = '';
+                } else { val += c; }
+            }
+            if (val !== '' || row.length > 0) { row.push(val.trim()); rows.push(row); }
+            const headers = rows[0];
+            return rows.slice(1).map(r => {
+                const obj = {};
+                headers.forEach((h, idx) => obj[h] = r[idx] || '');
+                return obj;
+            });
+        }
+
+        async function cargarDatos() {
+            try {
+                const respuesta = await fetch(GOOGLE_SHEET_CSV_URL);
+                if (!respuesta.ok) throw new Error("Error HTTP: " + respuesta.status);
+                const textoCSV = await respuesta.text();
+                const datos = parseCSV(textoCSV);
+
+                productos = datos.filter(item => 
+                    item.stock && item.stock.trim().toUpperCase() === 'SI'
+                );
+
+                document.getElementById('loading').style.display = 'none';
+                llenarCategorias();
+                mostrarProductos(productos);
+            } catch (error) {
+                console.error(error);
+                document.getElementById('loading').innerText = "Error al cargar el catálogo. Si estás abriendo el archivo local, subilo a GitHub Pages o usá un servidor local.";
+            }
+        }
+
+        function llenarCategorias() {
+            const select = document.getElementById('category-filter');
+            const categorias = [...new Set(productos.map(p => p.categoria).filter(Boolean))];
+            categorias.forEach(cat => {
+                const option = document.createElement('option');
+                option.value = cat;
+                option.innerText = cat;
+                select.appendChild(option);
+            });
+        }
+
+        function mostrarProductos(lista) {
+            const contenedor = document.getElementById('catalog');
+            contenedor.innerHTML = '';
+
+            if (lista.length === 0) {
+                contenedor.innerHTML = '<p style="grid-column: 1/-1; text-align:center;">No se encontraron prendas.</p>';
+                return;
+            }
+
+            const sinFoto = "data:image/svg+xml;utf8,<svg xmlns='http://w3.org' width='300' height='300'><rect width='100%' height='100%' fill='%23e9ecef'/><text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle' fill='%23888' font-family='sans-serif' font-size='16'>Sin imagen</text></svg>";
+
+            lista.forEach(p => {
+                const precioFormateado = Number(p.precio).toLocaleString('es-AR');
+                const codigoTexto = p.ID ? ` (Cód: ${p.ID})` : '';
+                const mensaje = encodeURIComponent(`Hola! Me interesa: *${p.nombre}*${codigoTexto} - $${precioFormateado}. ¿Tienen disponible?`);
+                const linkWsp = "https://wa.me" + TELEFONO_WHATSAPP + "?text=" + mensaje;
+                const imagen = p.foto && p.foto.trim() !== '' ? p.foto.trim() : sinFoto;
+
+                const card = document.createElement('div');
+                card.className = 'card';
+                card.innerHTML = `
+                    <img src="${imagen}" alt="${p.nombre}" loading="lazy" onerror="this.src='${sinFoto}'">
+                    <div class="card-body">
+                        <div class="meta-top">
+                            <span>${p.categoria || ''}</span>
+                            <span>${p.ID ? '#' + p.ID : ''}</span>
+                        </div>
+                        <div class="title">${p.nombre}</div>
+                        ${p.descripcion ? `<div class="description">${p.descripcion}</div>` : ''}
+                        <div class="sizes">Talle: ${p.talle || 'Consultar'}</div>
+                        <div class="price">$${precioFormateado}</div>
+                        <a href="${linkWsp}" target="_blank" class="btn-wsp">Pedir por WhatsApp</a>
+                    </div>
+                `;
+                contenedor.appendChild(card);
+            });
+        }
+
+        function filtrar() {
+            const texto = document.getElementById('search').value.toLowerCase();
+            const cat = document.getElementById('category-filter').value;
+
+            const filtrados = productos.filter(p => {
+                const enNombre = p.nombre && p.nombre.toLowerCase().includes(texto);
+                const enDesc = p.descripcion && p.descripcion.toLowerCase().includes(texto);
+                const enId = p.ID && p.ID.toLowerCase().includes(texto);
+                const coincideCat = cat === 'TODAS' || p.categoria === cat;
+                return (enNombre || enDesc || enId) && coincideCat;
+            });
+
+            mostrarProductos(filtrados);
+        }
+
+        document.getElementById('search').addEventListener('input', filtrar);
+        document.getElementById('category-filter').addEventListener('change', filtrar);
+
+        cargarDatos();
+    </script>
+</body>
+</html>
+
